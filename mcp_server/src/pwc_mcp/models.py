@@ -17,6 +17,23 @@ def _absolute_links(value: str | None) -> str | None:
 # Catalog descriptions link site pages relatively; agents need absolute URLs.
 SiteMarkdown = Annotated[str | None, AfterValidator(_absolute_links)]
 
+MARKDOWN_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+FIRST_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\[*])")
+SUMMARY_CHARS = 240
+
+
+def first_sentence(value: object) -> str | None:
+    text = " ".join(MARKDOWN_LINK.sub(r"\1", str(value or "")).replace("**", "").split())
+    if not text:
+        return None
+    sentence = FIRST_SENTENCE.split(text, maxsplit=1)[0]
+    if len(sentence) <= SUMMARY_CHARS:
+        return sentence
+    return sentence[:SUMMARY_CHARS].rsplit(" ", 1)[0] + "…"
+
+
+SUMMARY_DESCRIPTION = "First sentence of the description as plain text; the get tool returns the full description."
+
 
 class OutputModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -227,12 +244,13 @@ class TaskSummary(OutputModel):
     id: str
     name: str
     slug: str | None = None
-    description: SiteMarkdown = None
+    summary: str | None = Field(default=None, description=SUMMARY_DESCRIPTION)
     level: int | None = None
     area_id: str | None = None
     parent_id: str | None = None
     paper_count: int
     benchmark_count: int | None = None
+    url: str | None = Field(default=None, description="Papers With Code task page.")
 
 
 class TaskAreaGroup(OutputModel):
@@ -257,10 +275,11 @@ class MethodSummary(OutputModel):
     name: str
     slug: str | None = None
     full_name: str | None = None
-    description: SiteMarkdown = None
+    summary: str | None = Field(default=None, description=SUMMARY_DESCRIPTION)
     introduced_year: int | None = None
     source_paper_id: str | None = None
     paper_count: int
+    url: str | None = Field(default=None, description="Papers With Code method page.")
 
 
 class MethodPage(QueryResult):
@@ -330,6 +349,19 @@ class FrameworkSummary(OutputModel):
     name: str
     slug: str | None = None
     organization_name: str | None = None
+    summary: str | None = Field(default=None, description=SUMMARY_DESCRIPTION)
+    platforms: list[str] = []
+    domain_slug: str | None = None
+    category_slug: str | None = None
+    github_url: str | None = None
+    paper_count: int
+
+
+class FrameworkDetail(OutputModel):
+    id: str
+    name: str
+    slug: str | None = None
+    organization_name: str | None = None
     description: SiteMarkdown = None
     when_to_use: str | None = None
     platforms: list[str] = []
@@ -344,7 +376,7 @@ class FrameworkSummary(OutputModel):
 
 
 class FrameworkResult(QueryResult):
-    framework: FrameworkSummary
+    framework: FrameworkDetail
 
 
 class FrameworkPage(QueryResult):
@@ -585,12 +617,13 @@ def task_summary(item: dict[str, Any]) -> TaskSummary:
         id=str(item.get("id") or ""),
         name=str(item.get("name") or item.get("slug") or "Unknown task"),
         slug=_text(item.get("slug")),
-        description=_text(item.get("description")),
+        summary=first_sentence(item.get("description")),
         level=_int(item.get("level")),
         area_id=_text(item.get("area_id")),
         parent_id=_text(item.get("parent_id")),
         paper_count=_int(item.get("paper_count")) or 0,
         benchmark_count=_int(item.get("benchmark_count")),
+        url=_page_url("tasks", item),
     )
 
 
@@ -608,11 +641,17 @@ def method_summary(item: dict[str, Any]) -> MethodSummary:
         name=str(item.get("name") or item.get("slug") or "Unknown method"),
         slug=_text(item.get("slug")),
         full_name=_text(item.get("full_name")),
-        description=_text(item.get("description")),
+        summary=first_sentence(item.get("description")),
         introduced_year=_int(item.get("introduced_year")),
         source_paper_id=_text(item.get("source_paper_id")),
         paper_count=_int(item.get("paper_count")) or 0,
+        url=_page_url("methods", item),
     )
+
+
+def _page_url(section: str, item: dict[str, Any]) -> str | None:
+    key = _text(item.get("slug")) or _text(item.get("id"))
+    return f"https://paperswithcode.co/{section}/{key}" if key else None
 
 
 def conference_summary(item: dict[str, Any]) -> ConferenceSummary:
@@ -670,12 +709,27 @@ def _organization_fields(item: dict[str, Any]) -> dict[str, Any]:
         "trending_rank": _int(item.get("trending_rank")),
         "first_paper_year": _int(item.get("first_paper_year")),
         "latest_paper_year": _int(item.get("latest_paper_year")),
-        "url": f"https://paperswithcode.co/orgs/{key}" if (key := slug or _text(item.get("id"))) else None,
+        "url": _page_url("orgs", item),
     }
 
 
 def framework_summary(item: dict[str, Any]) -> FrameworkSummary:
     return FrameworkSummary(
+        id=str(item.get("id") or ""),
+        name=str(item.get("name") or item.get("slug") or "Unknown framework"),
+        slug=_text(item.get("slug")),
+        organization_name=_text(item.get("organization_name")),
+        summary=first_sentence(item.get("description")),
+        platforms=[str(platform) for platform in item.get("platforms") or []],
+        domain_slug=_text(item.get("domain_slug")),
+        category_slug=_text(item.get("category_slug")),
+        github_url=_text(item.get("github_url")),
+        paper_count=_int(item.get("paper_count")) or 0,
+    )
+
+
+def framework_detail(item: dict[str, Any]) -> FrameworkDetail:
+    return FrameworkDetail(
         id=str(item.get("id") or ""),
         name=str(item.get("name") or item.get("slug") or "Unknown framework"),
         slug=_text(item.get("slug")),

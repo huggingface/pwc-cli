@@ -48,15 +48,15 @@ clients that only read text still see the data. Entity lookups such as
 | `get_related_papers` | `pwc paper related` |
 | `get_paper_lineage` | `pwc paper lineage list` |
 | `get_task` | `pwc task --name` |
-| `list_tasks` | `pwc task list` |
+| `list_tasks` | `pwc task list` (summary rows) |
 | `get_method` | `pwc method --name` |
-| `list_methods` | `pwc method list` |
+| `list_methods` | `pwc method list` (summary rows, 25 per page) |
 | `get_conference` | `pwc conference --name` |
-| `list_conferences` | `pwc conference list` |
+| `list_conferences` | `pwc conference list` (summary rows, 25 per page) |
 | `get_organization` | `pwc organization --name` |
 | `list_organizations` | `pwc organization list` (summary rows, 25 per page) |
 | `get_framework` | `pwc framework --name` |
-| `list_frameworks` | `pwc framework list` |
+| `list_frameworks` | `pwc framework list` (summary rows, 25 per page) |
 | `get_benchmark` | `pwc benchmark --name` |
 | `list_benchmarks` | `pwc benchmark list` |
 

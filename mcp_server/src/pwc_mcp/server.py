@@ -70,6 +70,7 @@ from pwc_mcp.models import (
     conference_detail,
     conference_summary,
     evaluation,
+    framework_detail,
     framework_summary,
     method_summary,
     metric_directions,
@@ -116,18 +117,6 @@ CLIENT_FACING_ERRORS = (
     "Papers API did not confirm",
 )
 GENERIC_ERROR = "the Papers With Code catalog request failed"
-# Organization rows carry logos, timestamps, and trending internals; a listing
-# keeps what an agent needs to choose one and fetch it with get_organization.
-ORGANIZATION_SUMMARY_FIELDS = (
-    "id",
-    "slug",
-    "name",
-    "paper_count",
-    "is_featured",
-    "trending_rank",
-    "first_paper_year",
-    "latest_paper_year",
-)
 # A method miss is usually a specific model or system, which the catalog holds
 # as a paper: append a few keyword-search hits so the agent can go straight to
 # get_paper_info. Chat clients keep about 400 characters of a tool error.
@@ -459,6 +448,12 @@ def _document(data: Any, kind: str) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise TypeError(f"{kind} response did not contain a {kind}")
     return data
+
+
+def _slim_listing(data: Any, rows: list[BaseModel]) -> Any:
+    """Replace a listing's catalog rows with the typed summaries the tool returns."""
+    results = [row.model_dump(mode="json") for row in rows]
+    return {**data, "results": results} if isinstance(data, dict) else results
 
 
 def _next_page(data: Any) -> int | None:
@@ -1175,7 +1170,7 @@ def build_server(
         page: Page = 1,
         limit: Limit | None = None,
     ) -> TaskPage:
-        """List and filter research tasks, or group the visible top-level taxonomy by area (`pwc task list`). group_by_area returns every visible task of each area at once, so page, limit, and level are ignored with it."""
+        """List and filter research tasks, or group the visible top-level taxonomy by area (`pwc task list`). Rows are summaries with a one-sentence summary; get_task returns the full description. group_by_area returns every visible task of each area at once, so page, limit, and level are ignored with it."""
         note = None
         if group_by_area and (page != 1 or limit is not None or level is not None):
             # The grouped endpoint is not paginated; the CLI rejects page, limit, and level there.
@@ -1193,13 +1188,14 @@ def build_server(
             page=page,
             limit=limit if limit is not None or group_by_area else MAX_ROWS,
         )
-        rows = _rows(data)
+        groups = [task_area_group(row) for row in _rows(data)] if group_by_area else None
+        items = [] if group_by_area else [task_summary(row) for row in _rows(data)]
         return _tool_result(TaskPage(
-            items=[] if group_by_area else [task_summary(row) for row in rows],
-            groups=[task_area_group(row) for row in rows] if group_by_area else None,
+            items=items,
+            groups=groups,
             next_page=_next_page(data),
             note=note,
-            data=data,
+            data=_slim_listing(data, groups if groups is not None else items),
         ))
 
     @catalog_tool("Get method")
@@ -1260,7 +1256,7 @@ def build_server(
         page: Page = 1,
         limit: Limit = MAX_ROWS,
     ) -> MethodPage:
-        """List and filter research methods (`pwc method list`)."""
+        """List and filter research methods (`pwc method list`). Rows are summaries with a one-sentence summary; get_method returns the full description."""
         data = run(
             "list_methods",
             search=search,
@@ -1271,10 +1267,9 @@ def build_server(
             page=page,
             limit=limit,
         )
+        items = [method_summary(row) for row in _rows(data)]
         return _tool_result(MethodPage(
-            items=[method_summary(row) for row in _rows(data)],
-            next_page=_next_page(data),
-            data=data,
+            items=items, next_page=_next_page(data), data=_slim_listing(data, items)
         ))
 
     @catalog_tool("Get conference")
@@ -1287,12 +1282,11 @@ def build_server(
     def list_conferences(
         year: int | None = None, page: Page = 1, limit: Limit = MAX_ROWS
     ) -> ConferencePage:
-        """List conferences with imported papers (`pwc conference list`)."""
+        """List conferences with imported papers (`pwc conference list`). Rows are summaries; get_conference returns the full record."""
         data = run("list_conferences", year=year, page=page, limit=limit)
+        items = [conference_summary(row) for row in _rows(data)]
         return _tool_result(ConferencePage(
-            items=[conference_summary(row) for row in _rows(data)],
-            next_page=_next_page(data),
-            data=data,
+            items=items, next_page=_next_page(data), data=_slim_listing(data, items)
         ))
 
     @catalog_tool("Get organization")
@@ -1309,22 +1303,16 @@ def build_server(
         data = run(
             "list_organizations", featured_only=featured_only, page=page, limit=limit
         )
-        rows = [
-            {key: row.get(key) for key in ORGANIZATION_SUMMARY_FIELDS}
-            | {"url": f"https://paperswithcode.co/orgs/{row.get('slug') or row.get('id')}"}
-            for row in _dicts(data.get("results"))
-        ]
+        items = [organization_summary(row) for row in _rows(data)]
         return _tool_result(OrganizationPage(
-            items=[organization_summary(row) for row in _dicts(data.get("results"))],
-            next_page=_next_page(data),
-            data={**data, "results": rows},
+            items=items, next_page=_next_page(data), data=_slim_listing(data, items)
         ))
 
     @catalog_tool("Get framework")
     def get_framework(framework: Entity) -> FrameworkResult:
         """Get one exact research framework by name, slug, or ID (`pwc framework --name`)."""
         data = _document(run("get_framework", framework=framework), "framework")
-        return _tool_result(FrameworkResult(framework=framework_summary(data), data=data))
+        return _tool_result(FrameworkResult(framework=framework_detail(data), data=data))
 
     @catalog_tool("List frameworks")
     def list_frameworks(
@@ -1334,7 +1322,7 @@ def build_server(
         page: Page = 1,
         limit: Limit = MAX_ROWS,
     ) -> FrameworkPage:
-        """List research frameworks by domain, category, or platform (`pwc framework list`)."""
+        """List research frameworks by domain, category, or platform (`pwc framework list`). Rows are summaries; get_framework returns the full record."""
         data = run(
             "list_frameworks",
             domain=domain,
@@ -1343,10 +1331,9 @@ def build_server(
             page=page,
             limit=limit,
         )
+        items = [framework_summary(row) for row in _rows(data)]
         return _tool_result(FrameworkPage(
-            items=[framework_summary(row) for row in _rows(data)],
-            next_page=_next_page(data),
-            data=data,
+            items=items, next_page=_next_page(data), data=_slim_listing(data, items)
         ))
 
     @catalog_tool("Get benchmark leaderboard")
