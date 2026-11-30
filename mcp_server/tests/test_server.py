@@ -9,7 +9,7 @@ from mcp.client import Client
 from pwc_cli.cli import UsageError
 from pwc_cli.transport import HTTPStatusError, ResponseError
 from pwc_mcp.catalog import PaperMarkdownChunk, PublicPaperMiss
-from pwc_mcp.models import paper_detail
+from pwc_mcp.models import first_sentence, paper_detail, task_summary
 from pwc_mcp.server import TOOL_COMMANDS, build_server
 
 PAPER_ROW = {
@@ -743,10 +743,29 @@ def test_grouped_listings_omit_pagination_and_flatten_benchmarks():
     assert catalog.queries[1][1]["page_size"] is None
     assert catalog.queries[2][1]["page_size"] is None
     assert catalog.queries[2][1]["benchmarks_per_task"] == 2
-    assert tasks.structured_content["data"] == {"count": 1, "results": [TASK]}
-    assert [item["slug"] for item in tasks.structured_content["items"]] == [TASK["slug"]]
+    assert tasks.structured_content["items"] == [
+        {
+            "id": "1",
+            "name": "Image Classification",
+            "slug": "image-classification",
+            "summary": "Assign a class to an image.",
+            "level": None,
+            "area_id": None,
+            "parent_id": None,
+            "paper_count": 2343,
+            "benchmark_count": None,
+            "url": "https://paperswithcode.co/tasks/image-classification",
+        }
+    ]
+    assert tasks.structured_content["data"] == {
+        "count": 1,
+        "results": tasks.structured_content["items"],
+    }
     assert tasks.structured_content["groups"] is None
-    assert grouped_tasks.structured_content["data"] == {"count": 1, "results": [TASK]}
+    assert grouped_tasks.structured_content["data"] == {
+        "count": 1,
+        "results": grouped_tasks.structured_content["groups"],
+    }
     assert grouped_tasks.structured_content["items"] == []
     assert benchmarks.structured_content["items"] == [
         {
@@ -788,25 +807,30 @@ def test_new_catalog_tools_return_the_cli_json_document():
     for (name, _arguments), result in zip(requests, results):
         assert result.is_error is False, name
         assert result.structured_content[typed[name]], name
-        if name == "list_organizations":
+        if name.startswith("list_"):
+            assert result.structured_content["data"] == {
+                "count": 1,
+                "results": result.structured_content["items"],
+            }, name
             continue
         assert result.structured_content["data"] == PAYLOADS[TOOL_COMMANDS[name]], name
-    assert results[4].structured_content["data"] == {
-        "count": 1,
-        "results": [
-            {
-                "id": "4",
-                "slug": "nvidia",
-                "name": "NVIDIA",
-                "paper_count": 900,
-                "is_featured": None,
-                "trending_rank": None,
-                "first_paper_year": None,
-                "latest_paper_year": None,
-                "url": "https://paperswithcode.co/orgs/nvidia",
-            }
-        ],
-    }
+    assert results[0].structured_content["items"][0]["summary"] == "Attention-based architecture."
+    assert results[0].structured_content["items"][0]["url"] == "https://paperswithcode.co/methods/transformer"
+    assert "description" not in results[0].structured_content["items"][0]
+    assert results[5].structured_content["framework"]["platforms"] == ["gpu"]
+    assert results[4].structured_content["items"] == [
+        {
+            "id": "4",
+            "name": "NVIDIA",
+            "slug": "nvidia",
+            "paper_count": 900,
+            "is_featured": False,
+            "trending_rank": None,
+            "first_paper_year": None,
+            "latest_paper_year": None,
+            "url": "https://paperswithcode.co/orgs/nvidia",
+        }
+    ]
     assert catalog.options(("method", "list")) == {
         "search": None,
         "area": None,
@@ -1501,3 +1525,19 @@ def test_grouped_task_listing_ignores_pagination_and_level_with_a_note():
     assert (options["page"], options["page_size"], options["level"]) == (1, None, None)
     assert "page, limit, and level were ignored" in grouped.structured_content["note"]
     assert grouped.structured_content["items"] == []
+
+
+def test_list_summaries_keep_one_plain_sentence_of_the_description():
+    description = (
+        "3D object detection localizes objects from point clouds, as in "
+        "[Autonomous Driving](/tasks/autonomous-driving) and **robotics**. "
+        "2D detection is related; see [2D detection](/tasks/object-detection)."
+    )
+    assert first_sentence(description) == (
+        "3D object detection localizes objects from point clouds, as in "
+        "Autonomous Driving and robotics."
+    )
+    long = first_sentence("word " * 100)
+    assert long.endswith("…") and len(long) <= 241
+    assert first_sentence(None) is None
+    assert task_summary({"id": "9", "description": description}).url == "https://paperswithcode.co/tasks/9"
