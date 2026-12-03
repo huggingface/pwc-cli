@@ -122,3 +122,134 @@ def test_login_requires_browser_approval_and_never_prints_token(
     assert "access-secret" not in output.out + output.err
     assert "device-secret" not in output.out + output.err
     assert CredentialStore(Client().base_url).load(1)["access_token"] == "access-secret"
+
+
+def _preview_args(tmp_path, monkeypatch, response, *extra):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    client = Client()
+    CredentialStore(client.base_url).save(
+        1,
+        {
+            "paper_id": 1,
+            "access_token": "top-secret",
+            "expires_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat(),
+        },
+    )
+    path = tmp_path / "edits.json"
+    path.write_text(json.dumps({"paper_id": 1, "operations": []}))
+    monkeypatch.setattr(EditClient, "request", lambda *_args, **_kwargs: response)
+    args = build_parser().parse_args(
+        ["paper", "edit", "preview", "1", "--file", str(path), *extra]
+    )
+    return args, client
+
+
+PREVIEW = {
+    "status": "preview",
+    "before": {
+        "sections": {
+            "tasks": [{"task_id": 1}, {"task_id": 2}],
+            "x_threads": [
+                {"url": "https://x.com/a/status/1"},
+                {"url": "https://x.com/a/status/2"},
+            ],
+            "hf_artifacts": {"hf_models": [], "hf_datasets": [], "hf_spaces": []},
+        },
+        "evaluations": [
+            {
+                "id": 7,
+                "model_name": "Big",
+                "task_id": 3,
+                "dataset_id": 4,
+                "metrics": {"Accuracy": 48.0},
+                "best_metric": "Accuracy",
+                "uses_additional_data": True,
+                "methodology": "Table 2",
+            }
+        ],
+    },
+    "after": {
+        "sections": {
+            "tasks": [{"task_id": 1}, {"task_id": 5}],
+            "x_threads": [
+                {"url": "https://x.com/a/status/2"},
+                {"url": "https://x.com/a/status/1"},
+            ],
+            "hf_artifacts": {
+                "hf_models": ["https://huggingface.co/o/m"],
+                "hf_datasets": [],
+                "hf_spaces": [],
+            },
+        },
+        "evaluations": [
+            {
+                "id": 7,
+                "model_name": "Big",
+                "task_id": 3,
+                "dataset_id": 4,
+                "metrics": {"Accuracy": 48.0, "Non-Lin Score": 25.5},
+                "best_metric": "Accuracy",
+                "uses_additional_data": False,
+                "methodology": "Table 2",
+            },
+            {
+                "id": 8,
+                "paper_id": 1,
+                "model_name": "Small",
+                "task_id": 3,
+                "dataset_id": 4,
+                "uses_additional_data": False,
+                "harness": None,
+                "metrics": {"Accuracy": 37.8},
+                "best_metric": "Accuracy",
+            },
+        ],
+    },
+}
+
+
+def test_preview_prints_compact_diff_of_changed_fields(tmp_path, monkeypatch, capsys):
+    args, client = _preview_args(tmp_path, monkeypatch, PREVIEW)
+    assert edits.edit(args, client) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:15] == [
+        "Preview of paper 1:",
+        "tasks",
+        "  - task_id=2",
+        "  + task_id=5",
+        "x_threads",
+        "  ~ reordered",
+        "hf_artifacts",
+        "  + hf_models: https://huggingface.co/o/m",
+        "evaluations",
+        "  ~ 7 · Big · task 3 · dataset 4",
+        "      metrics.Non-Lin Score: (unset) -> 25.5",
+        "      uses_additional_data: true -> false",
+        "  + new · Small · task 3 · dataset 4",
+        '      metrics: {"Accuracy": 37.8}',
+        "      best_metric: Accuracy",
+    ]
+    assert "      uses_additional_data: false" in lines
+    assert not any("harness" in line or "methodology" in line for line in lines)
+    assert "Nothing was published." in lines[-2]
+    assert "top-secret" not in "\n".join(lines)
+
+
+def test_preview_json_keeps_full_snapshots(tmp_path, monkeypatch, capsys):
+    args, client = _preview_args(tmp_path, monkeypatch, PREVIEW, "--json")
+    assert edits.edit(args, client) == 0
+    assert json.loads(capsys.readouterr().out) == PREVIEW
+
+
+def test_preview_without_changes_says_so(tmp_path, monkeypatch, capsys):
+    unchanged = {
+        "status": "preview",
+        "before": PREVIEW["before"],
+        "after": PREVIEW["before"],
+    }
+    args, client = _preview_args(tmp_path, monkeypatch, unchanged)
+    assert edits.edit(args, client) == 0
+    assert (
+        capsys.readouterr().out
+        == "Preview of paper 1: no changes. Nothing was published.\n"
+    )

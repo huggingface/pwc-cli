@@ -363,7 +363,7 @@ that paper; each batch publishes immediately under your HF username.
 pwc auth login --paper 123       # --no-browser for remote machines
 pwc paper edit export 123 --output edits.json
 # Add explicit operations to edits.json; current is reference material.
-pwc paper edit preview 123 --file edits.json
+pwc paper edit preview 123 --file edits.json   # compact diff; add --json for full snapshots
 pwc paper edit submit 123 --file edits.json
 pwc auth status --paper 123
 pwc auth logout --paper 123
