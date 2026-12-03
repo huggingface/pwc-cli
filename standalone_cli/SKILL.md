@@ -57,7 +57,7 @@ the paper has no predecessors or successors.
 - `pwc paper related PAPER [--limit LIMIT] [--implementation-coverage] [--json]` — list related papers.
 - `pwc paper lineage list PAPER [--json]` — list predecessors and successors.
 - `pwc paper edit export PAPER [--output OUTPUT]`.
-- `pwc paper edit preview PAPER [--file FILE]`.
+- `pwc paper edit preview PAPER [--file FILE] [--json]`.
 - `pwc paper edit submit PAPER [--file FILE]`.
 - `pwc task [--name NAME] [--json]` — inspect or list research tasks.
 - `pwc task list [--page PAGE] [--page-size PAGE_SIZE] [--search SEARCH] [--group-by-area] [--flat] [--area AREA] [--level LEVEL] [--visible-only] [--order-by name|created_at|level|paper_count] [--order-dir asc|desc] [--json]` — list and filter research tasks.
@@ -149,8 +149,9 @@ Use this workflow only when the user requests edits. Research commands remain an
    benchmark/task/metric definitions are required. Do not invent missing IDs or
    create benchmarks. Report unsupported results to the user. No evaluation
    deletion, paper identity changes, organization edits, or rank overrides.
-5. Run `pwc paper edit preview PAPER --file edits.json`, inspect the before/after
-   changes, then `pwc paper edit submit PAPER --file edits.json`. Publication is
+5. Run `pwc paper edit preview PAPER --file edits.json` and review its compact
+   diff of every changed field (add --json for the full before/after snapshots),
+   then `pwc paper edit submit PAPER --file edits.json`. Publication is
    immediate: no per-batch browser approval. Respect the user's requested scope.
    A batch succeeds completely or makes no changes. The response includes status
    published and a link to the paper's history.

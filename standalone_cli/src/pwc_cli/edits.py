@@ -124,8 +124,110 @@ def edit(args, client):
     document.pop("current", None)
     suffix = "/preview" if args.edit_command == "preview" else ""
     result = api.request("POST", f"/papers/{target}/edits{suffix}", document)
-    print(json.dumps(result, indent=2))
+    if args.edit_command == "preview" and not args.json:
+        print(preview_text(target, args.file, result))
+    else:
+        print(json.dumps(result, indent=2))
     return 0
+
+
+HEADING_FIELDS = {"id", "paper_id", "task_id", "dataset_id", "model_name"}
+FIRST_FIELDS = ("metrics", "best_metric")
+
+
+def _show(value):
+    if value is None:
+        return "(unset)"
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _label(item):
+    if isinstance(item, dict):
+        return ", ".join(f"{key}={_show(value)}" for key, value in item.items())
+    return _show(item)
+
+
+def _diff(before, after, path=""):
+    """Yield (sign, path, text) for each leaf that differs between snapshots."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in dict.fromkeys([*before, *after]):
+            yield from _diff(
+                before.get(key), after.get(key), f"{path}.{key}" if path else key
+            )
+        return
+    if isinstance(before, list) and isinstance(after, list):
+        old = [json.dumps(item, sort_keys=True) for item in before]
+        new = [json.dumps(item, sort_keys=True) for item in after]
+        for item, key in zip(before, old):
+            if key not in new:
+                yield "-", path, _label(item)
+        for item, key in zip(after, new):
+            if key not in old:
+                yield "+", path, _label(item)
+        if sorted(old) == sorted(new) and old != new:
+            yield "~", path, "reordered"
+        return
+    if before != after:
+        yield "~", path, f"{_show(before)} -> {_show(after)}"
+
+
+def _evaluation_heading(row):
+    parts = [row.get("model_name") or "(no model name)"]
+    parts += [
+        f"{key.removesuffix('_id')} {row[key]}"
+        for key in ("task_id", "dataset_id")
+        if key in row
+    ]
+    return " · ".join(parts)
+
+
+def preview_text(paper, file, result):
+    """Render a preview response as a compact, reviewable diff."""
+    before, after = result.get("before") or {}, result.get("after") or {}
+    lines = []
+    sections = after.get("sections") or {}
+    for section in sections:
+        changes = list(
+            _diff((before.get("sections") or {}).get(section), sections[section])
+        )
+        if changes:
+            lines.append(section)
+            for sign, path, text in changes:
+                lines.append(f"  {sign} {path + ': ' if path else ''}{text}")
+    old_rows = {row["id"]: row for row in before.get("evaluations") or []}
+    new_rows = {row["id"]: row for row in after.get("evaluations") or []}
+    rows = []
+    for row_id, row in new_rows.items():
+        if row_id not in old_rows:
+            rows.append(f"  + new · {_evaluation_heading(row)}")
+            rows += [
+                f"      {key}: {_show(row[key])}"
+                for key in sorted(row, key=lambda key: key not in FIRST_FIELDS)
+                if row[key] is not None and key not in HEADING_FIELDS
+            ]
+            continue
+        changes = list(_diff(old_rows[row_id], row))
+        if changes:
+            rows.append(f"  ~ {row_id} · {_evaluation_heading(row)}")
+            rows += [f"      {path}: {text}" for _, path, text in changes]
+    for row_id, row in old_rows.items():
+        if row_id not in new_rows:
+            rows.append(f"  - {row_id} · {_evaluation_heading(row)}")
+    if rows:
+        lines += ["evaluations", *rows]
+    if not lines:
+        return f"Preview of paper {paper}: no changes. Nothing was published."
+    return "\n".join(
+        [
+            f"Preview of paper {paper}:",
+            *lines,
+            "",
+            f"Nothing was published. Publish with: pwc paper edit submit {paper} --file {file}",
+            "Add --json to see the full before/after snapshots.",
+        ]
+    )
 
 
 def add_commands(commands, paper_commands):
@@ -151,4 +253,10 @@ def add_commands(commands, paper_commands):
         command.add_argument(
             "--output" if name == "export" else "--file", required=True
         )
+        if name == "preview":
+            command.add_argument(
+                "--json",
+                action="store_true",
+                help="print the full before/after snapshots instead of a diff",
+            )
         command.set_defaults(handler=edit)
