@@ -820,6 +820,34 @@ def test_flat_benchmark_list_omits_descriptions_and_uses_captured_tsv(
     ]
 
 
+@pytest.mark.parametrize(
+    ("arguments", "ordering"),
+    [
+        ([], "name"),
+        (["--order-dir", "desc"], "-name"),
+        (["--order-by", "paper_count", "--order-dir", "desc"], "-paper_count"),
+    ],
+)
+def test_flat_benchmark_list_orders_by_name_when_no_field_is_given(
+    monkeypatch, arguments, ordering
+):
+    sent = []
+
+    class Client:
+        def __init__(self):
+            pass
+
+        def get(self, path, params):
+            sent.append((path, params))
+            return Response(json.dumps({"count": 0, "results": []}).encode(), {})
+
+    monkeypatch.setattr("pwc_cli.cli.Client", Client)
+    assert main(["benchmark", "list", "--search", "navigation", "--json", *arguments]) == 0
+
+    assert sent[0][0] == "datasets/"
+    assert sent[0][1]["ordering"] == ordering
+
+
 def test_benchmark_list_groups_top_benchmarks_as_markdown(monkeypatch):
     calls = []
     payload = {

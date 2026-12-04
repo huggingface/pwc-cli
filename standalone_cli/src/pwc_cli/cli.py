@@ -2205,7 +2205,7 @@ def benchmark_list(args: argparse.Namespace, client: Client) -> int:
 
     if args.order_by == "trending":
         raise UsageError("--order-by trending requires --task")
-    ordering = f"-{args.order_by}" if args.order_dir == "desc" else args.order_by
+    ordering = _ordering(args.order_by or "name", args.order_dir)
     payload = client.get(
         "datasets/",
         {
@@ -2216,7 +2216,7 @@ def benchmark_list(args: argparse.Namespace, client: Client) -> int:
             "include_descendants": args.include_descendants,
             "min_eval_count": args.min_eval_count,
             "is_open": args.is_open,
-            "ordering": ordering or "name",
+            "ordering": ordering,
         },
     ).json()
 
