@@ -1,7 +1,7 @@
 {
   "name": "paperswithcode",
   "displayName": "Papers with Code",
-  "version": "0.2.27",
+  "version": "0.2.28",
   "description": "Search and read AI/ML papers, find related work and paper lineage, browse tasks, methods, conferences, and organizations, and inspect benchmark leaderboards through the public Papers with Code catalog.",
   "author": { "name": "Hugging Face", "url": "https://paperswithcode.co" },
   "homepage": "https://paperswithcode.co",

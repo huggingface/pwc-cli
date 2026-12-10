@@ -1027,7 +1027,7 @@ def build_server(
         page: Page = 1,
         limit: Limit = 20,
     ) -> PaperPage:
-        """List and filter papers by exact catalog associations in a deterministic order (`pwc paper list`)."""
+        """List and filter papers by exact catalog associations in a deterministic order (`pwc paper list`). The default order is trending, so task, method, or organization plus published_after and published_before returns trending papers for that topic and window, matching the site's /tasks/<slug>?start_date=&end_date= page."""
         _validate_date_range(published_after, published_before)
         return _tool_result(_paper_page(
             run(
@@ -1062,7 +1062,7 @@ def build_server(
         max_age_days: Annotated[int, Field(ge=1, le=365)] = 180,
         min_velocity: float | None = None,
     ) -> PaperPage:
-        """List trending papers by repository velocity (`pwc paper trending`)."""
+        """List trending papers across the whole catalog by repository velocity (`pwc paper trending`). It has no topic or date filter; for trending papers on a task, method, organization, or date window, call list_papers with those filters instead of filtering this list."""
         return _tool_result(_paper_page(
             run(
                 "list_trending_papers",

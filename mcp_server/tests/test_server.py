@@ -1461,6 +1461,16 @@ def test_read_paper_honours_max_bytes_across_continuations():
     assert [limit for _offset, _version, limit in catalog.read_calls] == [3, 3]
 
 
+def test_topic_trending_requests_are_routed_to_list_papers():
+    async def exercise():
+        async with Client(build_server(StubCatalog())) as client:
+            return {tool.name: tool for tool in (await client.list_tools()).tools}
+
+    tools = asyncio.run(exercise())
+    assert "call list_papers" in tools["list_trending_papers"].description
+    assert "default order is trending" in tools["list_papers"].description
+
+
 def test_prompts_have_descriptions():
     async def exercise():
         async with Client(build_server(StubCatalog())) as client:
