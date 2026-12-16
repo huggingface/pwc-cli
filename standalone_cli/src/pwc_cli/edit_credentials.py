@@ -9,6 +9,14 @@ import tempfile
 
 from pwc_cli.transport import ResponseError
 
+POSIX = os.name == "posix"
+
+
+def private_to_user(info: os.stat_result) -> bool:
+    if not POSIX:
+        return True
+    return info.st_uid == os.getuid() and not info.st_mode & 0o077
+
 
 class CredentialStore:
     def __init__(self, base_url: str):
@@ -22,11 +30,7 @@ class CredentialStore:
     def save(self, paper_id: int, credential: dict) -> None:
         self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
         info = self.root.lstat()
-        if (
-            not stat.S_ISDIR(info.st_mode)
-            or info.st_uid != os.getuid()
-            or info.st_mode & 0o077
-        ):
+        if not stat.S_ISDIR(info.st_mode) or not private_to_user(info):
             raise ResponseError(
                 "Credential directory must be owned by you with mode 0700"
             )
@@ -41,19 +45,17 @@ class CredentialStore:
 
     def load(self, paper_id: int) -> dict:
         path = self.path(paper_id)
+        if path.is_symlink():
+            raise ResponseError("Credential file must not be a symbolic link")
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except FileNotFoundError as error:
             raise ResponseError(
                 "No authorization for this paper and API. Run pwc auth login --paper PAPER"
             ) from error
         with os.fdopen(fd) as handle:
             info = os.fstat(handle.fileno())
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.getuid()
-                or info.st_mode & 0o077
-            ):
+            if not stat.S_ISREG(info.st_mode) or not private_to_user(info):
                 raise ResponseError(
                     "Credential file must be owned by you with mode 0600"
                 )
