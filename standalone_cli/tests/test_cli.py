@@ -94,7 +94,7 @@ def test_generated_skill_matches_installed_cli_version_and_commands():
     skill = build_skill_md()
 
     assert "name: pwc-cli" in skill
-    assert "Generated with `pwc v0.4.11`" in skill
+    assert "Generated with `pwc v0.5.0`" in skill
     assert "`pwc search QUERY" in skill
     assert "--include-evals" in skill
     assert "[--organization ORGANIZATION]" in skill
@@ -126,25 +126,49 @@ def test_published_skill_advertises_inclusive_date_ranges():
     assert "inclusive parameter" in skill
 
 
-def test_skills_add_installs_project_skill(monkeypatch, tmp_path, capsys):
-    monkeypatch.chdir(tmp_path)
+def _isolate_skill_dirs(monkeypatch, tmp_path):
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    home.mkdir()
+    project.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    monkeypatch.chdir(project)
+    return home, project
+
+
+def test_skills_add_defaults_to_user_directory(monkeypatch, tmp_path, capsys):
+    home, project = _isolate_skill_dirs(monkeypatch, tmp_path)
 
     assert main(["skills", "add"]) == 0
 
-    skill_file = tmp_path / ".agents" / "skills" / "pwc-cli" / "SKILL.md"
+    skill_file = home / ".agents" / "skills" / "pwc-cli" / "SKILL.md"
     assert skill_file.read_text() == build_skill_md()
-    assert str(skill_file.parent) in capsys.readouterr().out
+    assert not (project / ".agents").exists()
+    assert not (home / ".claude").exists()
+    captured = capsys.readouterr()
+    assert str(skill_file.parent) in captured.out
+    assert "add --claude" in captured.err
+
+
+def test_skills_add_project_installs_in_current_folder(monkeypatch, tmp_path):
+    home, project = _isolate_skill_dirs(monkeypatch, tmp_path)
+
+    assert main(["skills", "add", "--project"]) == 0
+
+    assert (project / ".agents" / "skills" / "pwc-cli" / "SKILL.md").is_file()
+    assert not (home / ".agents").exists()
 
 
 def test_skills_add_global_and_claude_uses_user_directories(
     monkeypatch, tmp_path, capsys
 ):
-    monkeypatch.setenv("HOME", str(tmp_path))
+    home, _project = _isolate_skill_dirs(monkeypatch, tmp_path)
 
     assert main(["skills", "add", "--global", "--claude"]) == 0
 
-    central = tmp_path / ".agents" / "skills" / "pwc-cli"
-    claude = tmp_path / ".claude" / "skills" / "pwc-cli"
+    central = home / ".agents" / "skills" / "pwc-cli"
+    claude = home / ".claude" / "skills" / "pwc-cli"
     assert (central / "SKILL.md").is_file()
     assert claude.is_symlink()
     assert claude.resolve() == central
@@ -153,11 +177,24 @@ def test_skills_add_global_and_claude_uses_user_directories(
     assert str(claude) in output
 
 
+def test_skills_add_links_for_claude_inside_claude_code(monkeypatch, tmp_path):
+    home, project = _isolate_skill_dirs(monkeypatch, tmp_path)
+    monkeypatch.setenv("CLAUDECODE", "1")
+
+    assert main(["skills", "add"]) == 0
+    claude = home / ".claude" / "skills" / "pwc-cli"
+    assert claude.resolve() == home / ".agents" / "skills" / "pwc-cli"
+
+    assert main(["skills", "add", "--project"]) == 0
+    claude = project / ".claude" / "skills" / "pwc-cli"
+    assert claude.resolve() == project / ".agents" / "skills" / "pwc-cli"
+
+
 def test_skills_add_protects_existing_install_and_force_replaces_it(
     monkeypatch, tmp_path, capsys
 ):
-    monkeypatch.chdir(tmp_path)
-    existing = tmp_path / ".agents" / "skills" / "pwc-cli"
+    home, _project = _isolate_skill_dirs(monkeypatch, tmp_path)
+    existing = home / ".agents" / "skills" / "pwc-cli"
     existing.mkdir(parents=True)
     (existing / "old.txt").write_text("keep unless forced")
 
@@ -171,8 +208,9 @@ def test_skills_add_protects_existing_install_and_force_replaces_it(
 
 
 def test_skills_add_supports_custom_harness_directory_and_rejects_mixed_scope(
-    tmp_path, capsys
+    monkeypatch, tmp_path, capsys
 ):
+    _isolate_skill_dirs(monkeypatch, tmp_path)
     custom = tmp_path / "agent-skills"
 
     assert main(["skills", "add", "--dest", str(custom)]) == 0
@@ -180,6 +218,10 @@ def test_skills_add_supports_custom_harness_directory_and_rejects_mixed_scope(
 
     assert main(["skills", "add", "--dest", str(custom), "--global"]) == 2
     assert "--dest cannot be combined" in capsys.readouterr().err
+    assert main(["skills", "add", "--dest", str(custom), "--project"]) == 2
+    assert "--dest cannot be combined" in capsys.readouterr().err
+    assert main(["skills", "add", "--global", "--project"]) == 2
+    assert "--global cannot be combined" in capsys.readouterr().err
 
 
 def test_installer_downloads_from_this_repository_release_origin():
@@ -2658,7 +2700,7 @@ def test_top_level_version_is_offline_and_stable():
             build_parser().parse_args(["--version"])
         except SystemExit as error:
             assert error.code == 0
-    assert output.getvalue() == "pwc 0.4.11\tapi v1\n"
+    assert output.getvalue() == "pwc 0.5.0\tapi v1\n"
 
 
 def test_search_default_output_is_compact_deterministic_tsv(monkeypatch):
