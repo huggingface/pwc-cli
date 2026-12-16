@@ -93,6 +93,13 @@ pwc_repo=https://raw.githubusercontent.com/huggingface/pwc-cli/main
 curl -LsSf "$pwc_repo/standalone_cli/install.py" | python3
 ```
 
+On Windows, run it from PowerShell; it installs `pwc.exe` in
+`%USERPROFILE%\.local\bin`:
+
+```powershell
+irm https://raw.githubusercontent.com/huggingface/pwc-cli/main/standalone_cli/install.py | python -
+```
+
 The installer selects the latest release by default. Pass `--version VERSION`
 after `python3 -` to explicitly pin a release. It also reports whether
 `~/.local/bin` is on `PATH` and prints a persistent shell instruction when
@@ -104,6 +111,7 @@ Prebuilt releases support:
 - Linux x86-64
 - macOS Intel (x86-64)
 - macOS Apple Silicon (arm64)
+- Windows x86-64
 
 Every release includes checksum files and GitHub build-provenance attestations.
 See the [latest release](https://github.com/huggingface/pwc-cli/releases/latest)
