@@ -3445,12 +3445,20 @@ def build_parser(
         "-g",
         dest="global_",
         action="store_true",
-        help="install in the user-level skills directory",
+        help="install in the user-level skills directory (the default)",
+    )
+    add_skill.add_argument(
+        "--project",
+        action="store_true",
+        help="install in the current folder's .agents/skills instead",
     )
     add_skill.add_argument(
         "--claude",
         action="store_true",
-        help="also link the Skill into Claude's skills directory",
+        help=(
+            "also link the Skill into Claude's skills directory "
+            "(automatic inside Claude Code)"
+        ),
     )
     add_skill.add_argument(
         "--dest",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
@@ -222,24 +223,38 @@ def _link_to(skills_dir: Path, installed: Path, force: bool) -> Path:
     return link
 
 
+def _running_in_claude_code() -> bool:
+    return os.environ.get("CLAUDECODE") == "1"
+
+
 def skills_add(args: argparse.Namespace, _client: object) -> int:
     """Install the generated pwc skill in central and optional harness paths."""
-    if args.dest is not None and (args.global_ or args.claude):
-        raise SkillInstallError("--dest cannot be combined with --global or --claude")
+    if args.dest is not None and (args.global_ or args.project or args.claude):
+        raise SkillInstallError(
+            "--dest cannot be combined with --global, --project, or --claude"
+        )
+    if args.global_ and args.project:
+        raise SkillInstallError("--global cannot be combined with --project")
 
     if args.dest is not None:
         installed = _install_to(args.dest, args.force)
         print(f"Installed '{SKILL_NAME}' to {installed}")
         return 0
 
-    central_root = CENTRAL_GLOBAL if args.global_ else CENTRAL_LOCAL
+    central_root = CENTRAL_LOCAL if args.project else CENTRAL_GLOBAL
     installed = _install_to(central_root, args.force)
     print(f"Installed '{SKILL_NAME}' to {installed}")
 
-    if args.claude:
-        claude_root = CLAUDE_GLOBAL if args.global_ else CLAUDE_LOCAL
+    if args.claude or _running_in_claude_code():
+        claude_root = CLAUDE_LOCAL if args.project else CLAUDE_GLOBAL
         link = _link_to(claude_root, installed, args.force)
         print(f"Linked '{SKILL_NAME}' for Claude at {link}")
+    else:
+        print(
+            "Claude Code loads Skills from .claude/skills; add --claude to link "
+            "the Skill there.",
+            file=sys.stderr,
+        )
     return 0
 
 
