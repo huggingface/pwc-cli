@@ -27,6 +27,29 @@ def test_credential_origin_paper_and_permissions(tmp_path, monkeypatch):
         store.load(1)
 
 
+def test_credentials_work_without_posix_ownership_apis(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    monkeypatch.setattr("pwc_cli.edit_credentials.POSIX", False)
+    monkeypatch.delattr("os.getuid")
+    monkeypatch.delattr("os.O_NOFOLLOW")
+    store = CredentialStore("https://paperswithcode.co/api/v1")
+    store.root.mkdir(parents=True, mode=0o777)
+    store.root.chmod(0o777)
+    store.save(1, {"paper_id": 1, "access_token": "secret"})
+    store.path(1).chmod(0o666)
+    assert store.load(1)["access_token"] == "secret"
+
+
+def test_credential_load_rejects_symlinks(tmp_path, monkeypatch):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    store = CredentialStore("https://paperswithcode.co/api/v1")
+    store.save(1, {"paper_id": 1, "access_token": "secret"})
+    store.path(1).rename(tmp_path / "elsewhere.json")
+    store.path(1).symlink_to(tmp_path / "elsewhere.json")
+    with pytest.raises(ResponseError, match="symbolic link"):
+        store.load(1)
+
+
 def test_edit_transport_rejects_unsafe_origins_and_redirects():
     for url in (
         "http://example.org/api/v1",
