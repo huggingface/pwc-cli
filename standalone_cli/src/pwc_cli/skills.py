@@ -214,13 +214,20 @@ def _install_to(skills_dir: Path, force: bool) -> Path:
     return target
 
 
-def _link_to(skills_dir: Path, installed: Path, force: bool) -> Path:
+def _link_to(skills_dir: Path, installed: Path, force: bool) -> tuple[Path, bool]:
+    """Symlink the installed skill, or copy it where symlinks are not permitted."""
     skills_dir = skills_dir.expanduser().resolve()
     skills_dir.mkdir(parents=True, exist_ok=True)
     link = skills_dir / SKILL_NAME
     _remove_existing(link, force)
-    link.symlink_to(os.path.relpath(installed, skills_dir), target_is_directory=True)
-    return link
+    try:
+        link.symlink_to(
+            os.path.relpath(installed, skills_dir), target_is_directory=True
+        )
+    except OSError:
+        shutil.copytree(installed, link)
+        return link, False
+    return link, True
 
 
 def _running_in_claude_code() -> bool:
@@ -247,8 +254,16 @@ def skills_add(args: argparse.Namespace, _client: object) -> int:
 
     if args.claude or _running_in_claude_code():
         claude_root = CLAUDE_LOCAL if args.project else CLAUDE_GLOBAL
-        link = _link_to(claude_root, installed, args.force)
-        print(f"Linked '{SKILL_NAME}' for Claude at {link}")
+        link, linked = _link_to(claude_root, installed, args.force)
+        if linked:
+            print(f"Linked '{SKILL_NAME}' for Claude at {link}")
+        else:
+            print(f"Copied '{SKILL_NAME}' for Claude to {link}")
+            print(
+                "Symbolic links are not permitted here, so the Skill was copied; "
+                "rerun pwc skills add --force after upgrading pwc to refresh it.",
+                file=sys.stderr,
+            )
     else:
         print(
             "Claude Code loads Skills from .claude/skills; add --claude to link "

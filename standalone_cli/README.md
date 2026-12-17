@@ -130,7 +130,8 @@ rejects one, and exits 5 with close matches if a name does not resolve.
 
 Install the version-matched Skill for coding agents with `pwc skills add`.
 It installs into `~/.agents/skills` by default. Add `--claude` to also link it
-into `~/.claude/skills` for Claude Code (automatic inside Claude Code),
+into `~/.claude/skills` for Claude Code (automatic inside Claude Code; copied
+where symbolic links are not permitted, as on Windows without Developer Mode),
 `--project` to install into the current folder's `.agents/skills` instead, or
 `--dest PATH` for another harness.
 
