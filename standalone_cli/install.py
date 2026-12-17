@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -151,8 +152,11 @@ def _install_atomically(artifact: Path, destination: Path) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def report_path(bin_directory: Path, path_value: str | None = None) -> None:
+def report_path(
+    bin_directory: Path, path_value: str | None = None, windows: bool | None = None
+) -> None:
     path_value = os.environ.get("PATH", "") if path_value is None else path_value
+    windows = os.name == "nt" if windows is None else windows
     expanded_bin = bin_directory.expanduser().resolve()
     entries = {
         Path(entry).expanduser().resolve()
@@ -173,6 +177,15 @@ def report_path(bin_directory: Path, path_value: str | None = None) -> None:
         print(f"{display} is on PATH", flush=True)
         return
     print(f"warning: {display} is not on PATH", file=sys.stderr, flush=True)
+    if windows:
+        print(
+            "Run this in PowerShell, then open a new terminal: "
+            "[Environment]::SetEnvironmentVariable('Path', "
+            f"[Environment]::GetEnvironmentVariable('Path', 'User') + ';{expanded_bin}', 'User')",
+            file=sys.stderr,
+            flush=True,
+        )
+        return
     print(
         f"Add this to ~/.profile: export PATH={shell_path}",
         file=sys.stderr,
@@ -200,10 +213,12 @@ def main(argv: list[str] | None = None) -> int:
         ("linux", "x86_64"),
         ("darwin", "x86_64"),
         ("darwin", "arm64"),
+        ("windows", "x86_64"),
     }
     if (system, machine) not in supported:
         raise SystemExit(f"unsupported platform: {system}-{machine}")
-    artifact = f"pwc-{version}-{system}-{machine}"
+    suffix = ".exe" if system == "windows" else ""
+    artifact = f"pwc-{version}-{system}-{machine}{suffix}"
     base = f"{args.release_origin.rstrip('/')}/pwc-cli-{version}"
     try:
         with tempfile.TemporaryDirectory(prefix="pwc-install-") as directory:
@@ -212,12 +227,14 @@ def main(argv: list[str] | None = None) -> int:
             checksum = _read_checksum(f"{base}/{artifact}.sha256")
             if _sha256(target) != checksum:
                 raise SystemExit("artifact checksum verification failed")
-            destination = args.prefix / "bin" / "pwc"
+            destination = args.prefix / "bin" / f"pwc{suffix}"
             _install_atomically(target, destination)
     except NetworkError as error:
         _print_network_error(error)
         return 3
     report_path(destination.parent)
+    if system == "windows":
+        return subprocess.run([str(destination), "version"], check=False).returncode
     os.execv(destination, [str(destination), "version"])
     return 0
 

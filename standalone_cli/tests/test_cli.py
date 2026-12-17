@@ -94,7 +94,7 @@ def test_generated_skill_matches_installed_cli_version_and_commands():
     skill = build_skill_md()
 
     assert "name: pwc-cli" in skill
-    assert "Generated with `pwc v0.5.0`" in skill
+    assert "Generated with `pwc v0.5.1`" in skill
     assert "`pwc search QUERY" in skill
     assert "--include-evals" in skill
     assert "[--organization ORGANIZATION]" in skill
@@ -290,6 +290,56 @@ def test_installer_artifact_and_checksum_network_errors_exit_3(
     )
     assert installer.main(["--version", "1.2.3", "--prefix", str(tmp_path)]) == 3
     assert capsys.readouterr().err == "pwc installer: network error: checksum\n"
+
+
+def test_installer_installs_windows_exe_and_runs_it(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(installer.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(installer.platform, "machine", lambda: "AMD64")
+    downloads = []
+
+    def download(url, destination):
+        downloads.append(url)
+        destination.write_bytes(b"exe")
+
+    monkeypatch.setattr(installer, "_download", download)
+    monkeypatch.setattr(
+        installer,
+        "_read_checksum",
+        lambda _url: installer.hashlib.sha256(b"exe").hexdigest(),
+    )
+    monkeypatch.setattr(installer, "report_path", lambda _directory: None)
+    commands = []
+    monkeypatch.setattr(
+        installer.subprocess,
+        "run",
+        lambda command, check: commands.append(command) or argparse.Namespace(returncode=0),
+    )
+    monkeypatch.setattr(
+        installer.os, "execv", lambda *_args: pytest.fail("execv on Windows")
+    )
+
+    assert installer.main(["--version", "1.2.3", "--prefix", str(tmp_path)]) == 0
+    assert downloads == [
+        (
+            "https://github.com/huggingface/pwc-cli/releases/download/"
+            "pwc-cli-1.2.3/pwc-1.2.3-windows-x86_64.exe"
+        )
+    ]
+    destination = tmp_path / "bin" / "pwc.exe"
+    assert destination.read_bytes() == b"exe"
+    assert commands == [[str(destination), "version"]]
+
+
+def test_installer_windows_path_instruction_uses_powershell(tmp_path, capsys):
+    bin_directory = tmp_path / ".local" / "bin"
+    installer.report_path(bin_directory, "/usr/bin", windows=True)
+    assert capsys.readouterr().err == (
+        f"warning: {bin_directory} is not on PATH\n"
+        "Run this in PowerShell, then open a new terminal: "
+        "[Environment]::SetEnvironmentVariable('Path', "
+        "[Environment]::GetEnvironmentVariable('Path', 'User') + "
+        f"';{bin_directory.resolve()}', 'User')\n"
+    )
 
 
 def test_installer_reports_path_and_persistent_instruction(tmp_path, capsys):
@@ -2700,7 +2750,7 @@ def test_top_level_version_is_offline_and_stable():
             build_parser().parse_args(["--version"])
         except SystemExit as error:
             assert error.code == 0
-    assert output.getvalue() == "pwc 0.5.0\tapi v1\n"
+    assert output.getvalue() == "pwc 0.5.1\tapi v1\n"
 
 
 def test_search_default_output_is_compact_deterministic_tsv(monkeypatch):

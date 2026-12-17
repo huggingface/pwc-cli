@@ -19,10 +19,17 @@ jobs:
         include:
           - runner: ubuntu-22.04
             target: linux-x86_64
+            venv_bin: bin
           - runner: macos-15-intel
             target: darwin-x86_64
+            venv_bin: bin
           - runner: macos-15
             target: darwin-arm64
+            venv_bin: bin
+          - runner: windows-2022
+            target: windows-x86_64
+            venv_bin: Scripts
+            suffix: .exe
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,14 +39,17 @@ jobs:
         run: |
           python standalone_cli/scripts/check_contract.py
           uv venv standalone_cli/.venv
-          uv pip install --python standalone_cli/.venv/bin/python pyinstaller ./standalone_cli
-          standalone_cli/.venv/bin/pyinstaller \
+          uv pip install --python standalone_cli/.venv/${{ matrix.venv_bin }}/python pyinstaller ./standalone_cli
+          name="pwc-${GITHUB_REF_NAME#pwc-cli-}-${{ matrix.target }}"
+          standalone_cli/.venv/${{ matrix.venv_bin }}/pyinstaller \
             --onefile \
-            --name "pwc-${GITHUB_REF_NAME#pwc-cli-}-${{ matrix.target }}" \
+            --name "$name" \
             --paths standalone_cli/src \
             standalone_cli/entrypoint.py
-          artifact="dist/pwc-${GITHUB_REF_NAME#pwc-cli-}-${{ matrix.target }}"
-          shasum -a 256 "$artifact" > "$artifact.sha256"
+          cd dist
+          artifact="$name${{ matrix.suffix }}"
+          python -c 'import hashlib, sys; name = sys.argv[1]; print(hashlib.sha256(open(name, "rb").read()).hexdigest() + "  " + name)' "$artifact" > "$artifact.sha256"
+          ./"$artifact" version
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/pwc-*
