@@ -94,7 +94,7 @@ def test_generated_skill_matches_installed_cli_version_and_commands():
     skill = build_skill_md()
 
     assert "name: pwc-cli" in skill
-    assert "Generated with `pwc v0.5.2`" in skill
+    assert "Generated with `pwc v0.5.3`" in skill
     assert "`pwc search QUERY" in skill
     assert "--include-evals" in skill
     assert "[--organization ORGANIZATION]" in skill
@@ -188,6 +188,31 @@ def test_skills_add_links_for_claude_inside_claude_code(monkeypatch, tmp_path):
     assert main(["skills", "add", "--project"]) == 0
     claude = project / ".claude" / "skills" / "pwc-cli"
     assert claude.resolve() == project / ".agents" / "skills" / "pwc-cli"
+
+
+def test_skills_add_copies_for_claude_when_symlinks_are_refused(
+    monkeypatch, tmp_path, capsys
+):
+    home, _project = _isolate_skill_dirs(monkeypatch, tmp_path)
+
+    def refuse(*_args, **_kwargs):
+        raise OSError(1314, "A required privilege is not held by the client")
+
+    monkeypatch.setattr(Path, "symlink_to", refuse)
+
+    assert main(["skills", "add", "--claude"]) == 0
+    central = home / ".agents" / "skills" / "pwc-cli"
+    claude = home / ".claude" / "skills" / "pwc-cli"
+    assert not claude.is_symlink()
+    assert (claude / "SKILL.md").read_text() == (central / "SKILL.md").read_text()
+    captured = capsys.readouterr()
+    assert f"Copied 'pwc-cli' for Claude to {claude}" in captured.out
+    assert "pwc skills add --force" in captured.err
+
+    (claude / "SKILL.md").write_text("stale copy")
+    assert main(["skills", "add", "--claude"]) == 2
+    assert main(["skills", "add", "--claude", "--force"]) == 0
+    assert (claude / "SKILL.md").read_text() == build_skill_md()
 
 
 def test_skills_add_protects_existing_install_and_force_replaces_it(
@@ -2750,7 +2775,7 @@ def test_top_level_version_is_offline_and_stable():
             build_parser().parse_args(["--version"])
         except SystemExit as error:
             assert error.code == 0
-    assert output.getvalue() == "pwc 0.5.2\tapi v1\n"
+    assert output.getvalue() == "pwc 0.5.3\tapi v1\n"
 
 
 def test_search_default_output_is_compact_deterministic_tsv(monkeypatch):

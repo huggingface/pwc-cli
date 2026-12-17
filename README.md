@@ -159,7 +159,9 @@ it matches that CLI version.
 pwc skills add
 
 # Also make the Skill available to Claude Code in ~/.claude/skills. Inside
-# Claude Code this link is made automatically.
+# Claude Code this link is made automatically. Where symbolic links are not
+# permitted (Windows without Developer Mode), the Skill is copied instead;
+# rerun with --force after upgrading pwc to refresh the copy.
 pwc skills add --claude
 
 # Install only for the current project, in ./.agents/skills (and
