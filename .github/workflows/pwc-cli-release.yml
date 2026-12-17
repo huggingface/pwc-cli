@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "pwc-cli-*"
+  workflow_dispatch:
 
 permissions: {}
 
@@ -39,8 +40,9 @@ jobs:
         run: |
           python standalone_cli/scripts/check_contract.py
           uv venv standalone_cli/.venv
-          uv pip install --python standalone_cli/.venv/${{ matrix.venv_bin }}/python pyinstaller ./standalone_cli
-          name="pwc-${GITHUB_REF_NAME#pwc-cli-}-${{ matrix.target }}"
+          uv pip install --python standalone_cli/.venv pyinstaller ./standalone_cli
+          version="${GITHUB_REF_NAME#pwc-cli-}"
+          name="pwc-${version//\//-}-${{ matrix.target }}"
           standalone_cli/.venv/${{ matrix.venv_bin }}/pyinstaller \
             --onefile \
             --name "$name" \
@@ -59,6 +61,7 @@ jobs:
           path: dist/pwc-*
 
   release:
+    if: startsWith(github.ref, 'refs/tags/pwc-cli-')
     permissions:
       contents: write
     needs: build
